@@ -1,8 +1,6 @@
 /* eslint-disable */
 import { useState, useEffect, useRef } from "react";
 
-var STRIPE_MO = process.env.REACT_APP_STRIPE_MONTHLY || "";
-var STRIPE_YR = process.env.REACT_APP_STRIPE_ANNUAL || "";
 
 var css = [
 "@import url('https://fonts.googleapis.com/css2?family=Playfair+Display:wght@400;700&family=DM+Sans:wght@400;500;600&display=swap');",
@@ -226,8 +224,7 @@ export default function App() {
   var s3 = useStored("dos.prefs", {}); var obSel = s3[0]; var setObSel = s3[1];
   var s4 = useState("planner"); var tab = s4[0]; var setTab = s4[1];
   var s5 = useState(false); var pw = s5[0]; var setPw = s5[1];
-  var s6 = useState("annual"); var plan = s6[0]; var setPlan = s6[1];
-  var s7 = useState(false); var pro = s7[0]; var setPro = s7[1];
+  var pro = false; // Paid features stay off until a server verifies payment.
   var s8 = useStored("dos.meals", MEALS0); var meals = s8[0]; var setMeals = s8[1];
   var s9 = useState(false); var loadW = s9[0]; var setLoadW = s9[1];
   var s10 = useState([{r:"ai",t:"Hi! I am your DinnerOS assistant. Ask me anything about dinner or recipes!"}]);
@@ -240,23 +237,10 @@ export default function App() {
   var s16 = useState(false); var showR = s16[0]; var setShowR = s16[1];
   var s17 = useState(false); var ibanner = s17[0]; var setIbanner = s17[1];
   var s18 = useState(null); var iprompt = s18[0]; var setIprompt = s18[1];
-  var s19 = useState(false); var sbanner = s19[0]; var setSbanner = s19[1];
   var end = useRef(null);
   var s20 = useStored("dos.pantry", PANTRY); var pantry = s20[0]; var setPantry = s20[1];
   var s21 = useStored("dos.recipes", {"Sheet Pan Salmon and Asparagus": RCP}); var recipes = s21[0]; var setRecipes = s21[1];
   var s22 = useState(false); var recipeLoad = s22[0]; var setRecipeLoad = s22[1];
-
-  useEffect(function() {
-    if (localStorage.getItem("pro") === "1") setPro(true);
-    var p = new URLSearchParams(window.location.search);
-    if (p.get("success") === "1") {
-      setPro(true);
-      localStorage.setItem("pro","1");
-      setSbanner(true);
-      window.history.replaceState({},"",window.location.pathname);
-      setTimeout(function() { setSbanner(false); }, 5000);
-    }
-  }, []);
 
   useEffect(function() {
     function handler(e) {
@@ -272,12 +256,6 @@ export default function App() {
     if (end.current) end.current.scrollIntoView({behavior:"smooth"});
   }, [msgs]);
 
-  function subscribe() {
-    var url = plan === "annual" ? STRIPE_YR : STRIPE_MO;
-    if (!url) { alert("Stripe not configured yet."); return; }
-    window.location.href = url + "?success_url=" + encodeURIComponent(window.location.origin + "/?success=1");
-  }
-
   function genWeek() {
     if (!pro) { setPw(true); return; }
     setLoadW(true);
@@ -290,7 +268,7 @@ export default function App() {
       try {
         var parsed = parseJson(txt);
         if (!parsed || !parsed.meals || parsed.meals.length !== 7) throw new Error("bad plan");
-        setMeals(parsed.meals);
+        setMeals(parsed.meals.map(function(d) { return [0,1,2].map(function(k) { return d && d[k] ? String(d[k]) : null; }); }));
       } catch(e) { alert("Could not create a plan. Please try again."); }
       setLoadW(false);
     }).catch(function(e) {
@@ -329,7 +307,7 @@ export default function App() {
         var parsed = parseJson(txt);
         var out = {};
         Object.keys(parsed).forEach(function(k) {
-          out[k] = parsed[k].map(function(item) { return {n:item.n,q:item.q,c:false}; });
+          out[k] = parsed[k].map(function(item) { return {n:String(item.n || ""),q:String(item.q || ""),c:false}; });
         });
         setGro(out);
       } catch(e) { alert("Could not create a grocery list. Please try again."); }
@@ -430,33 +408,11 @@ export default function App() {
           <div className="pwall">
             <div className="ptop">
               <div style={{fontSize:"38px",marginBottom:"10px"}}>🍽️</div>
-              <h2>Unlock DinnerOS Pro</h2>
-              <p>Your personal AI chef. Planning, shopping and cooking made effortless.</p>
+              <h2>DinnerOS Pro is not available yet</h2>
+              <p>Paid plans are switched off. Nothing can be purchased.</p>
             </div>
             <div className="pbody">
-              <ul className="pfeat">
-                {["AI-generated weekly meal plans","Auto grocery lists by aisle","Recipes for your planned dinners"].map(function(f){
-                  return <li key={f}><span className="fcheck">v</span>{f}</li>;
-                })}
-              </ul>
-              <div className="plans">
-                {[{id:"monthly",lbl:"Monthly",price:"$9",per:"/mo",save:"",pop:false},{id:"annual",lbl:"Annual",price:"$5",per:"/mo",save:"Save 44%",pop:true}].map(function(pl){
-                  var cls = plan === pl.id ? "plan on" : "plan";
-                  return (
-                    <div key={pl.id} className={cls} onClick={function(){setPlan(pl.id);}}>
-                      {pl.pop ? <span className="popular">Most Popular</span> : null}
-                      <div className="pln">{pl.lbl}</div>
-                      <div className="ppr">{pl.price}<span>{pl.per}</span></div>
-                      {pl.save ? <div className="psave">{pl.save}</div> : null}
-                    </div>
-                  );
-                })}
-              </div>
-              <button className="pcta" onClick={subscribe}>
-                {plan === "annual" ? "Start for $59/year" : "Start for $9/month"}
-              </button>
-              <button className="pdis" onClick={function(){setPw(false);}}>Maybe later</button>
-              <div className="ptrust">Secure checkout via Stripe. Cancel anytime.</div>
+              <button className="pdis" onClick={function(){setPw(false);}}>Close</button>
             </div>
           </div>
         </div>
@@ -472,12 +428,6 @@ export default function App() {
         </div>
       ) : null}
 
-      {sbanner ? (
-        <div className="sbanner">
-          <h3>Welcome to DinnerOS Pro!</h3>
-          <p>All features are now unlocked. Enjoy!</p>
-        </div>
-      ) : null}
 
       <nav className="nav">
         <div className="logo">
@@ -490,7 +440,7 @@ export default function App() {
           })}
         </div>
         <div className="nav-right">
-          {pro ? <span className="pro-badge">PRO</span> : <button className="btn btn-sm" onClick={function(){setPw(true);}}>Upgrade</button>}
+          {pro ? <span className="pro-badge">PRO</span> : <button className="btn btn-sm" onClick={function(){setPw(true);}}>Pro</button>}
           <div className="avi">A</div>
         </div>
       </nav>
@@ -680,10 +630,10 @@ export default function App() {
             {!pro ? (
               <div style={{background:"linear-gradient(135deg,#2D4A3E,#3D6356)",borderRadius:"16px",padding:"24px 28px",display:"flex",alignItems:"center",justifyContent:"space-between",color:"#fff",gap:"16px",flexWrap:"wrap"}}>
                 <div>
-                  <h3 style={{fontFamily:"'Playfair Display',serif",fontSize:"18px",marginBottom:"5px"}}>Unlock Full Insights</h3>
-                  <p style={{fontSize:"13px",color:"rgba(255,255,255,.7)",maxWidth:"360px",lineHeight:"1.5"}}>Get AI meal plans, grocery lists and recipes with Pro.</p>
+                  <h3 style={{fontFamily:"'Playfair Display',serif",fontSize:"18px",marginBottom:"5px"}}>Pro is not available yet</h3>
+                  <p style={{fontSize:"13px",color:"rgba(255,255,255,.7)",maxWidth:"360px",lineHeight:"1.5"}}>AI meal plans, grocery lists and recipes are switched off.</p>
                 </div>
-                <button className="btn" onClick={function(){setPw(true);}}>Upgrade to Pro</button>
+                <button className="btn" onClick={function(){setPw(true);}}>Pro status</button>
               </div>
             ) : null}
           </div>
