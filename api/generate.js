@@ -21,7 +21,7 @@ export default async function handler(req, res) {
 
   const messages = (req.body || {}).messages;
   const valid = Array.isArray(messages) && messages.length > 0 && messages.length <= 40 &&
-    messages.every(m => m && ['system', 'user', 'assistant'].includes(m.role) && typeof m.content === 'string') &&
+    messages.every(m => m && ['system', 'user', 'assistant'].includes(m.role) && typeof m.content === 'string' && m.content.trim()) &&
     messages.reduce((n, m) => n + m.content.length, 0) <= 8000;
   if (!valid) return res.status(400).json({ error: 'Invalid request.' });
   if (limited(req)) return res.status(429).json({ error: 'Too many requests. Try again later.' });
@@ -35,7 +35,7 @@ export default async function handler(req, res) {
     });
     const data = await response.json();
     const text = data?.choices?.[0]?.message?.content;
-    if (!text) return res.status(502).json({ error: 'Generation failed. Try again.' });
+    if (response.ok === false || data?.error || typeof text !== 'string' || !text.trim()) return res.status(502).json({ error: 'Generation failed. Try again.' });
     return res.status(200).json({ result: text });
   } catch (err) {
     return res.status(502).json({ error: 'Generation failed. Try again.' });
