@@ -9,7 +9,8 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="DinnerOS" />
     <meta name="mobile-web-app-capable" content="yes" />
-    <link rel="manifest" href="%PUBLIC_URL%/manifest.json" />
+    <link rel="icon" href="/icon.svg" />
+    <link rel="manifest" href="/manifest.json" />
     <title>DinnerOS - AI Dinner Planner</title>
     <script>
       if ('serviceWorker' in navigator) {
@@ -22,5 +23,6 @@
   <body>
     <noscript>You need JavaScript to run DinnerOS.</noscript>
     <div id="root"></div>
+    <script type="module" src="/src/index.jsx"></script>
   </body>
 </html>
