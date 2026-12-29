@@ -14,6 +14,11 @@ function limited(req) {
   return false;
 }
 
+// Groq switched the first model off on 2026-08-16. GROQ_MODEL lets you change it again without new code.
+const MODEL = process.env.GROQ_MODEL || 'openai/gpt-oss-120b';
+// gpt-oss thinks first, and thinking counts as output: little of it, and room for the answer.
+const LIMITS = { max_completion_tokens: 3000, ...(MODEL.startsWith('openai/gpt-oss') ? { reasoning_effort: 'low', include_reasoning: false } : {}) };
+
 export default async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
   const origin = req.headers.origin;
@@ -31,7 +36,7 @@ export default async function handler(req, res) {
     const response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${process.env.GROQ_API_KEY}` },
-      body: JSON.stringify({ model: 'llama-3.3-70b-versatile', max_tokens: 1000, messages: messages.map(({ role, content }) => ({ role, content })) })
+      body: JSON.stringify({ model: MODEL, ...LIMITS, messages: messages.map(({ role, content }) => ({ role, content })) })
     });
     const data = await response.json();
     const text = data?.choices?.[0]?.message?.content;
