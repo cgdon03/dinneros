@@ -1,11 +1,6 @@
 /* eslint-disable */
 import { useState, useEffect, useRef } from "react";
 
-var GROQ_KEY = process.env.REACT_APP_GROQ_API_KEY || "";
-var STRIPE_MO = process.env.REACT_APP_STRIPE_MONTHLY || "";
-var STRIPE_YR = process.env.REACT_APP_STRIPE_ANNUAL || "";
-var MODEL = "llama-3.3-70b-versatile";
-var APIURL = "https://api.groq.com/openai/v1/chat/completions";
 
 var css = [
 "@import url('https://fonts.googleapis.com/css2?family=Playfair+Display:wght@400;700&family=DM+Sans:wght@400;500;600&display=swap');",
@@ -195,58 +190,60 @@ var RCP = {
   steps:["Preheat oven to 425F. Line a sheet pan with parchment paper.","Toss asparagus with olive oil salt and pepper. Spread on pan.","Pat salmon dry. Mix oil with garlic and paprika. Rub over salmon.","Nestle salmon among asparagus. Top with lemon slices.","Roast 12-15 min until salmon flakes easily.","Garnish with dill and lemon. Serve immediately."]
 };
 
+var busy = ""; // the server's own words when no answers are left, so nobody is told to try again at once
+
 function callGroq(messages) {
-  return fetch(APIURL, {
+  busy = "";
+  return fetch("/api/generate", {
     method: "POST",
-    headers: {"Content-Type":"application/json","Authorization":"Bearer " + GROQ_KEY},
-    body: JSON.stringify({model:MODEL, max_tokens:1000, messages:messages})
+    headers: {"Content-Type":"application/json"},
+    body: JSON.stringify({messages:messages.slice(0,1).concat(messages.slice(1).slice(-12))})
   }).then(function(r) {
-    return r.json();
+    return r.json().then(function(d) { if (r.status === 429) busy = d.error || ""; return d; });
   }).then(function(d) {
-    if (d.choices && d.choices[0] && d.choices[0].message) {
-      return d.choices[0].message.content || "";
-    }
-    return "";
+    return d.result || "";
   }).catch(function(err) {
-    console.error("Groq error:", err);
+    console.error("Generate error:", err);
     return "";
   });
 }
 
+function parseJson(txt) {
+  return JSON.parse(txt.replace(/```json/g,"").replace(/```/g,"").trim());
+}
+
+// State that survives a reload. Bad or missing saved data falls back to the default.
+function useStored(key, initial) {
+  var st = useState(function() {
+    try { var saved = localStorage.getItem(key); return saved ? JSON.parse(saved) : initial; } catch(e) { return initial; }
+  });
+  useEffect(function() { localStorage.setItem(key, JSON.stringify(st[0])); }, [key, st[0]]);
+  return st;
+}
+
 export default function App() {
-  var s1 = useState(true); var ob = s1[0]; var setOb = s1[1];
+  var s1 = useStored("dos.onboarding", true); var ob = s1[0]; var setOb = s1[1];
   var s2 = useState(0); var obStep = s2[0]; var setObStep = s2[1];
-  var s3 = useState({}); var obSel = s3[0]; var setObSel = s3[1];
+  var s3 = useStored("dos.prefs", {}); var obSel = s3[0]; var setObSel = s3[1];
   var s4 = useState("planner"); var tab = s4[0]; var setTab = s4[1];
   var s5 = useState(false); var pw = s5[0]; var setPw = s5[1];
-  var s6 = useState("annual"); var plan = s6[0]; var setPlan = s6[1];
-  var s7 = useState(false); var pro = s7[0]; var setPro = s7[1];
-  var s8 = useState(MEALS0); var meals = s8[0]; var setMeals = s8[1];
+  var pro = false; // Paid features stay off until a server verifies payment.
+  var s8 = useStored("dos.meals", MEALS0); var meals = s8[0]; var setMeals = s8[1];
   var s9 = useState(false); var loadW = s9[0]; var setLoadW = s9[1];
   var s10 = useState([{r:"ai",t:"Hi! I am your DinnerOS assistant. Ask me anything about dinner or recipes!"}]);
   var msgs = s10[0]; var setMsgs = s10[1];
   var s11 = useState(""); var inp = s11[0]; var setInp = s11[1];
   var s12 = useState(false); var chatLoad = s12[0]; var setChatLoad = s12[1];
-  var s13 = useState(GRO0); var gro = s13[0]; var setGro = s13[1];
+  var s13 = useStored("dos.grocery", GRO0); var gro = s13[0]; var setGro = s13[1];
   var s14 = useState(false); var groLoad = s14[0]; var setGroLoad = s14[1];
   var s15 = useState(null); var selDay = s15[0]; var setSelDay = s15[1];
   var s16 = useState(false); var showR = s16[0]; var setShowR = s16[1];
   var s17 = useState(false); var ibanner = s17[0]; var setIbanner = s17[1];
   var s18 = useState(null); var iprompt = s18[0]; var setIprompt = s18[1];
-  var s19 = useState(false); var sbanner = s19[0]; var setSbanner = s19[1];
   var end = useRef(null);
-
-  useEffect(function() {
-    if (localStorage.getItem("pro") === "1") setPro(true);
-    var p = new URLSearchParams(window.location.search);
-    if (p.get("success") === "1") {
-      setPro(true);
-      localStorage.setItem("pro","1");
-      setSbanner(true);
-      window.history.replaceState({},"",window.location.pathname);
-      setTimeout(function() { setSbanner(false); }, 5000);
-    }
-  }, []);
+  var s20 = useStored("dos.pantry", PANTRY); var pantry = s20[0]; var setPantry = s20[1];
+  var s21 = useStored("dos.recipes", {"Sheet Pan Salmon and Asparagus": RCP}); var recipes = s21[0]; var setRecipes = s21[1];
+  var s22 = useState(false); var recipeLoad = s22[0]; var setRecipeLoad = s22[1];
 
   useEffect(function() {
     function handler(e) {
@@ -262,12 +259,6 @@ export default function App() {
     if (end.current) end.current.scrollIntoView({behavior:"smooth"});
   }, [msgs]);
 
-  function subscribe() {
-    var url = plan === "annual" ? STRIPE_YR : STRIPE_MO;
-    if (!url) { alert("Stripe not configured yet."); return; }
-    window.location.href = url + "?success_url=" + encodeURIComponent(window.location.origin + "/?success=1");
-  }
-
   function genWeek() {
     if (!pro) { setPw(true); return; }
     setLoadW(true);
@@ -278,12 +269,10 @@ export default function App() {
       {role:"user",content:prompt}
     ]).then(function(txt) {
       try {
-        var clean = txt.replace(/```json/g,"").replace(/```/g,"").trim();
-        var parsed = JSON.parse(clean);
-        if (parsed && parsed.meals && parsed.meals.length === 7) {
-          setMeals(parsed.meals);
-        }
-      } catch(e) { console.error("parse error:",e); }
+        var parsed = parseJson(txt);
+        if (!parsed || !parsed.meals || parsed.meals.length !== 7) throw new Error("bad plan");
+        setMeals(parsed.meals.map(function(d) { return [0,1,2].map(function(k) { return d && d[k] ? String(d[k]) : null; }); }));
+      } catch(e) { alert(busy || "Could not create a plan. Please try again."); }
       setLoadW(false);
     }).catch(function(e) {
       console.error("genWeek error:",e);
@@ -300,7 +289,7 @@ export default function App() {
     setChatLoad(true);
     var hist = next.map(function(m) { return {role:m.r==="ai"?"assistant":"user",content:m.t}; });
     callGroq([{role:"system",content:"You are DinnerOS, a helpful dinner planning assistant. Be friendly and concise. No markdown."}].concat(hist)).then(function(reply) {
-      setMsgs(function(prev) { return prev.concat([{r:"ai",t:reply||"Sorry, try again!"}]); });
+      setMsgs(function(prev) { return prev.concat([{r:"ai",t:reply||busy||"Sorry, try again!"}]); });
       setChatLoad(false);
     }).catch(function() {
       setMsgs(function(prev) { return prev.concat([{r:"ai",t:"Something went wrong. Please try again!"}]); });
@@ -318,19 +307,50 @@ export default function App() {
       {role:"user",content:prompt}
     ]).then(function(txt) {
       try {
-        var clean = txt.replace(/```json/g,"").replace(/```/g,"").trim();
-        var parsed = JSON.parse(clean);
+        var parsed = parseJson(txt);
         var out = {};
         Object.keys(parsed).forEach(function(k) {
-          out[k] = parsed[k].map(function(item) { return {n:item.n,q:item.q,c:false}; });
+          out[k] = parsed[k].map(function(item) { return {n:String(item.n || ""),q:String(item.q || ""),c:false}; });
         });
         setGro(out);
-      } catch(e) { console.error("parse error:",e); }
+      } catch(e) { alert(busy || "Could not create a grocery list. Please try again."); }
       setGroLoad(false);
     }).catch(function(e) {
       console.error("genGro error:",e);
       setGroLoad(false);
     });
+  }
+
+  function getRecipe(name) {
+    if (!pro) { setPw(true); return; }
+    setRecipeLoad(true);
+    callGroq([
+      {role:"system",content:"Return ONLY valid JSON with keys ings and steps, each an array of strings."},
+      {role:"user",content:"Recipe for " + name + " for: " + (Object.values(obSel).join(", ") || "a family") + "."}
+    ]).then(function(txt) {
+      try {
+        var r = parseJson(txt);
+        if (!Array.isArray(r.ings) || !Array.isArray(r.steps)) throw new Error("bad recipe");
+        setRecipes(function(prev) { var n = Object.assign({}, prev); n[name] = {ings:r.ings.map(String), steps:r.steps.map(String)}; return n; });
+      } catch(e) { alert(busy || "Could not create the recipe. Please try again."); }
+      setRecipeLoad(false);
+    });
+  }
+
+  function editDay(i) {
+    var name = window.prompt("Dinner for " + DAYS[i] + " (leave empty to clear):", meals[i][0] || "");
+    if (name === null) return;
+    setMeals(meals.map(function(d,j) { return j === i ? [name.trim() || null, null, null] : d; }));
+  }
+
+  function cyclePantry(i) {
+    var next = {good:"low", low:"out", out:"good"};
+    setPantry(pantry.map(function(p,j) { return j === i ? {e:p.e, n:p.n, s:next[p.s]} : p; }));
+  }
+
+  function addPantry() {
+    var name = (window.prompt("Pantry item name:") || "").trim();
+    if (name) setPantry(pantry.concat([{e:"🥫", n:name, s:"good"}]));
   }
 
   function togGro(cat,i) {
@@ -346,6 +366,9 @@ export default function App() {
   var allItems = Object.values(gro).reduce(function(a,b){return a.concat(b);},[]);
   var checked = allItems.filter(function(x){return x.c;}).length;
   var total = allItems.length;
+  var planned = meals.filter(function(d) { return d[0]; }).length;
+  var selName = selDay !== null && meals[selDay] ? meals[selDay][0] : null;
+  var recipe = selName ? recipes[selName] : null;
 
   return (
     <div className="app">
@@ -388,33 +411,11 @@ export default function App() {
           <div className="pwall">
             <div className="ptop">
               <div style={{fontSize:"38px",marginBottom:"10px"}}>🍽️</div>
-              <h2>Unlock DinnerOS Pro</h2>
-              <p>Your personal AI chef. Planning, shopping and cooking made effortless.</p>
+              <h2>DinnerOS Pro is not available yet</h2>
+              <p>Paid plans are switched off. Nothing can be purchased.</p>
             </div>
             <div className="pbody">
-              <ul className="pfeat">
-                {["AI-generated weekly meal plans","Auto grocery lists by aisle","Pantry inventory tracking","Family preferences","Unlimited recipe suggestions","Nutrition insights"].map(function(f){
-                  return <li key={f}><span className="fcheck">v</span>{f}</li>;
-                })}
-              </ul>
-              <div className="plans">
-                {[{id:"monthly",lbl:"Monthly",price:"$9",per:"/mo",save:"",pop:false},{id:"annual",lbl:"Annual",price:"$5",per:"/mo",save:"Save 44%",pop:true}].map(function(pl){
-                  var cls = plan === pl.id ? "plan on" : "plan";
-                  return (
-                    <div key={pl.id} className={cls} onClick={function(){setPlan(pl.id);}}>
-                      {pl.pop ? <span className="popular">Most Popular</span> : null}
-                      <div className="pln">{pl.lbl}</div>
-                      <div className="ppr">{pl.price}<span>{pl.per}</span></div>
-                      {pl.save ? <div className="psave">{pl.save}</div> : null}
-                    </div>
-                  );
-                })}
-              </div>
-              <button className="pcta" onClick={subscribe}>
-                {plan === "annual" ? "Start for $59/year" : "Start for $9/month"}
-              </button>
-              <button className="pdis" onClick={function(){setPw(false);}}>Maybe later</button>
-              <div className="ptrust">Secure checkout via Stripe. Cancel anytime.</div>
+              <button className="pdis" onClick={function(){setPw(false);}}>Close</button>
             </div>
           </div>
         </div>
@@ -430,12 +431,6 @@ export default function App() {
         </div>
       ) : null}
 
-      {sbanner ? (
-        <div className="sbanner">
-          <h3>Welcome to DinnerOS Pro!</h3>
-          <p>All features are now unlocked. Enjoy!</p>
-        </div>
-      ) : null}
 
       <nav className="nav">
         <div className="logo">
@@ -448,7 +443,7 @@ export default function App() {
           })}
         </div>
         <div className="nav-right">
-          {pro ? <span className="pro-badge">PRO</span> : <button className="btn btn-sm" onClick={function(){setPw(true);}}>Upgrade</button>}
+          {pro ? <span className="pro-badge">PRO</span> : <button className="btn btn-sm" onClick={function(){setPw(true);}}>Pro</button>}
           <div className="avi">A</div>
         </div>
       </nav>
@@ -460,12 +455,7 @@ export default function App() {
             <div className="hero">
               <div className="eyebrow">Your Personal AI Chef</div>
               <h1 className="h1">No more <em>what is for dinner?</em></h1>
-              <p className="sub">DinnerOS plans your week, builds your grocery list, and learns what your family loves.</p>
-              <div className="stats">
-                <div><div className="stat-num">156x</div><div className="stat-lbl">dinner arguments per year</div></div>
-                <div><div className="stat-num">17 min</div><div className="stat-lbl">deciding what to eat</div></div>
-                <div><div className="stat-num">$220</div><div className="stat-lbl">saved vs takeout monthly</div></div>
-              </div>
+              <p className="sub">DinnerOS plans your week and builds your grocery list.</p>
             </div>
             <div className="row">
               <h2 className="h2">This Week</h2>
@@ -485,7 +475,7 @@ export default function App() {
                     <div className="dlbl">{day}</div>
                     <div className="dnum">{new Date(Date.now()-(TOD-i)*86400000).getDate()}</div>
                     {hasM ? <div className={loadW?"mpill load":"mpill"}>{loadW?"":meals[i][0]}</div> : <div className="empty">Not planned</div>}
-                    <button className="addbtn" onClick={function(e){e.stopPropagation();if(!pro)setPw(true);}}>+</button>
+                    <button className="addbtn" onClick={function(e){e.stopPropagation();editDay(i);}}>+</button>
                   </div>
                 );
               })}
@@ -496,16 +486,14 @@ export default function App() {
                   <h2 className="h2">{meals[selDay][0]}</h2>
                   <button style={{background:"none",border:"none",fontSize:"18px",cursor:"pointer",color:"#8A8A8E"}} onClick={function(){setShowR(false);}}>x</button>
                 </div>
-                <div className="rmeta">
-                  <span className="rmi">25 min</span>
-                  <span className="rmi">4 servings</span>
-                  <span className="rmi">420 cal</span>
-                  <span className="rmi">Easy</span>
-                </div>
-                <div className="rbody">
-                  <div><h4>Ingredients</h4><ul className="ings">{RCP.ings.map(function(x,i){return <li key={i}>{x}</li>;})}</ul></div>
-                  <div><h4>Instructions</h4><ol className="steps">{RCP.steps.map(function(x,i){return <li key={i}>{x}</li>;})}</ol></div>
-                </div>
+                {recipe ? (
+                  <div className="rbody">
+                    <div><h4>Ingredients</h4><ul className="ings">{recipe.ings.map(function(x,i){return <li key={i}>{x}</li>;})}</ul></div>
+                    <div><h4>Instructions</h4><ol className="steps">{recipe.steps.map(function(x,i){return <li key={i}>{x}</li>;})}</ol></div>
+                  </div>
+                ) : (
+                  <button className="btn" style={{marginTop:"12px"}} disabled={recipeLoad} onClick={function(){getRecipe(selName);}}>{recipeLoad ? "Writing..." : "Get recipe"}</button>
+                )}
               </div>
             ) : null}
             <div className="two">
@@ -597,11 +585,11 @@ export default function App() {
           <div>
             <div className="row" style={{marginTop:"8px"}}>
               <h2 className="h2">Pantry</h2>
-              <button className="btn" onClick={function(){if(!pro)setPw(true);}}>+ Add Item</button>
+              <button className="btn" onClick={addPantry}>+ Add Item</button>
             </div>
-            <p style={{color:"#8A8A8E",fontSize:"13px",marginBottom:"4px"}}>Track what you have so DinnerOS plans around it.</p>
+            <p style={{color:"#8A8A8E",fontSize:"13px",marginBottom:"4px"}}>Track what you have. Tap an item to change its status.</p>
             <div style={{display:"flex",gap:"12px",marginBottom:"18px",marginTop:"10px",flexWrap:"wrap"}}>
-              {[["Well Stocked",PANTRY.filter(function(p){return p.s==="good";}).length,"#2D4A3E"],["Running Low",PANTRY.filter(function(p){return p.s==="low";}).length,"#D4A843"],["Out of Stock",PANTRY.filter(function(p){return p.s==="out";}).length,"#D94F3F"]].map(function(item){
+              {[["Well Stocked",pantry.filter(function(p){return p.s==="good";}).length,"#2D4A3E"],["Running Low",pantry.filter(function(p){return p.s==="low";}).length,"#D4A843"],["Out of Stock",pantry.filter(function(p){return p.s==="out";}).length,"#D94F3F"]].map(function(item){
                 return (
                   <div key={item[0]} style={{display:"flex",alignItems:"center",gap:"7px",background:"#FFFDF9",padding:"9px 14px",borderRadius:"9px",border:"1px solid rgba(0,0,0,.06)"}}>
                     <div style={{width:"7px",height:"7px",borderRadius:"50%",background:item[2]}} />
@@ -612,9 +600,9 @@ export default function App() {
               })}
             </div>
             <div className="pantry-grid">
-              {PANTRY.map(function(x,i){
+              {pantry.map(function(x,i){
                 return (
-                  <div key={i} className={"pitem "+x.s}>
+                  <div key={i} className={"pitem "+x.s} style={{cursor:"pointer"}} onClick={function(){cyclePantry(i);}}>
                     <div className="pemi">{x.e}</div>
                     <div className="pname">{x.n}</div>
                     <div className={"pstat "+x.s}>{x.s==="good"?"In Stock":x.s==="low"?"Low":"Out"}</div>
@@ -629,10 +617,10 @@ export default function App() {
           <div>
             <div style={{marginTop:"8px",marginBottom:"22px"}}>
               <h2 className="h2">Dinner Insights</h2>
-              <p style={{color:"#8A8A8E",fontSize:"13px",marginTop:"4px"}}>Your stats this month</p>
+              <p style={{color:"#8A8A8E",fontSize:"13px",marginTop:"4px"}}>From your current plan</p>
             </div>
             <div className="igrid">
-              {[["🍽️","18","Dinners cooked at home"],["💰","$340","Saved vs takeout"],["🥦","94%","Nutrition variety"],["⏱","22 min","Avg cook time"],["♻️","$28","Food waste avoided"],["❤️","6","Family favorites"]].map(function(item,i){
+              {[["🍽️",planned,"Dinners planned this week"],["🛒",checked+"/"+total,"Grocery items checked"],["🥫",pantry.filter(function(p){return p.s!=="good";}).length,"Pantry items to restock"]].map(function(item,i){
                 return (
                   <div key={i} className="icard">
                     <div className="iico">{item[0]}</div>
@@ -645,10 +633,10 @@ export default function App() {
             {!pro ? (
               <div style={{background:"linear-gradient(135deg,#2D4A3E,#3D6356)",borderRadius:"16px",padding:"24px 28px",display:"flex",alignItems:"center",justifyContent:"space-between",color:"#fff",gap:"16px",flexWrap:"wrap"}}>
                 <div>
-                  <h3 style={{fontFamily:"'Playfair Display',serif",fontSize:"18px",marginBottom:"5px"}}>Unlock Full Insights</h3>
-                  <p style={{fontSize:"13px",color:"rgba(255,255,255,.7)",maxWidth:"360px",lineHeight:"1.5"}}>Get macro tracking nutrition breakdowns weekly reports and personalized goals with Pro.</p>
+                  <h3 style={{fontFamily:"'Playfair Display',serif",fontSize:"18px",marginBottom:"5px"}}>Pro is not available yet</h3>
+                  <p style={{fontSize:"13px",color:"rgba(255,255,255,.7)",maxWidth:"360px",lineHeight:"1.5"}}>AI meal plans, grocery lists and recipes are switched off.</p>
                 </div>
-                <button className="btn" onClick={function(){setPw(true);}}>Upgrade to Pro</button>
+                <button className="btn" onClick={function(){setPw(true);}}>Pro status</button>
               </div>
             ) : null}
           </div>
