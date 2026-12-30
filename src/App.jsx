@@ -190,13 +190,16 @@ var RCP = {
   steps:["Preheat oven to 425F. Line a sheet pan with parchment paper.","Toss asparagus with olive oil salt and pepper. Spread on pan.","Pat salmon dry. Mix oil with garlic and paprika. Rub over salmon.","Nestle salmon among asparagus. Top with lemon slices.","Roast 12-15 min until salmon flakes easily.","Garnish with dill and lemon. Serve immediately."]
 };
 
+var busy = ""; // the server's own words when no answers are left, so nobody is told to try again at once
+
 function callGroq(messages) {
+  busy = "";
   return fetch("/api/generate", {
     method: "POST",
     headers: {"Content-Type":"application/json"},
     body: JSON.stringify({messages:messages.slice(0,1).concat(messages.slice(1).slice(-12))})
   }).then(function(r) {
-    return r.json();
+    return r.json().then(function(d) { if (r.status === 429) busy = d.error || ""; return d; });
   }).then(function(d) {
     return d.result || "";
   }).catch(function(err) {
@@ -269,7 +272,7 @@ export default function App() {
         var parsed = parseJson(txt);
         if (!parsed || !parsed.meals || parsed.meals.length !== 7) throw new Error("bad plan");
         setMeals(parsed.meals.map(function(d) { return [0,1,2].map(function(k) { return d && d[k] ? String(d[k]) : null; }); }));
-      } catch(e) { alert("Could not create a plan. Please try again."); }
+      } catch(e) { alert(busy || "Could not create a plan. Please try again."); }
       setLoadW(false);
     }).catch(function(e) {
       console.error("genWeek error:",e);
@@ -286,7 +289,7 @@ export default function App() {
     setChatLoad(true);
     var hist = next.map(function(m) { return {role:m.r==="ai"?"assistant":"user",content:m.t}; });
     callGroq([{role:"system",content:"You are DinnerOS, a helpful dinner planning assistant. Be friendly and concise. No markdown."}].concat(hist)).then(function(reply) {
-      setMsgs(function(prev) { return prev.concat([{r:"ai",t:reply||"Sorry, try again!"}]); });
+      setMsgs(function(prev) { return prev.concat([{r:"ai",t:reply||busy||"Sorry, try again!"}]); });
       setChatLoad(false);
     }).catch(function() {
       setMsgs(function(prev) { return prev.concat([{r:"ai",t:"Something went wrong. Please try again!"}]); });
@@ -310,7 +313,7 @@ export default function App() {
           out[k] = parsed[k].map(function(item) { return {n:String(item.n || ""),q:String(item.q || ""),c:false}; });
         });
         setGro(out);
-      } catch(e) { alert("Could not create a grocery list. Please try again."); }
+      } catch(e) { alert(busy || "Could not create a grocery list. Please try again."); }
       setGroLoad(false);
     }).catch(function(e) {
       console.error("genGro error:",e);
@@ -329,7 +332,7 @@ export default function App() {
         var r = parseJson(txt);
         if (!Array.isArray(r.ings) || !Array.isArray(r.steps)) throw new Error("bad recipe");
         setRecipes(function(prev) { var n = Object.assign({}, prev); n[name] = {ings:r.ings.map(String), steps:r.steps.map(String)}; return n; });
-      } catch(e) { alert("Could not create the recipe. Please try again."); }
+      } catch(e) { alert(busy || "Could not create the recipe. Please try again."); }
       setRecipeLoad(false);
     });
   }
